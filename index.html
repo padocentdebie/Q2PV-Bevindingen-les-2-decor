@@ -25,7 +25,7 @@
     <!-- Stap 1: Inlogscherm -->
     <div id="page-login" class="fixed inset-0 bg-[#001a33] z-50 flex items-center justify-center p-4">
         <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-lg border-t-8 border-blue-900 text-center">
-            <h1 class="text-3xl font-black text-blue-900 mb-2 italic">Decorbeschrijven</h1>
+            <h1 class="text-3xl font-black text-blue-900 mb-2 italic">CASUS 5</h1>
             <p class="text-sm font-bold uppercase tracking-widest text-slate-500 mb-8">Dapperstraat, Amsterdam</p>
             <input type="text" id="userName" placeholder="Roepnummer / Naam" class="w-full p-4 border-2 border-slate-200 rounded-lg mb-6 outline-none focus:border-blue-900 text-center text-xl font-bold">
             
@@ -45,7 +45,6 @@
             <div class="space-y-4 text-slate-700 text-base mb-8 bg-slate-50 p-5 rounded-lg border border-slate-200">
                 <p><strong class="font-bold text-slate-900">Kaal decor</strong>: tegenwoordige tijd</p>
                 <p><strong class="font-bold text-slate-900">Veranderlijk decor</strong>: verleden tijd</p>
-                <p><strong class="font-bold text-slate-900">Eigen positie kenbaar maken</strong>  Beschrijf waar jij staat. Adres, met mijn gezicht naar, of rechts naast het voertuig, met mijn gezicht naar, of met mijn rug naar de voordeur ..</p>
                 <p><strong class="font-bold text-slate-900">Trechteren</strong> van links naar rechts, van groot naar klein</p>
             </div>
 
@@ -54,7 +53,7 @@
     </div>
 
     <!-- Stap 3: Oefening / Simulatiescherm -->
-    <div id="page-sim" class="hidden grid grid-cols-1 lg:grid-cols-[1fr_420px] h-screen">
+    <div id="page-sim" class="hidden grid grid-cols-1 grid-rows-[45vh_1fr] lg:grid-cols-[1fr_420px] lg:grid-rows-1 h-screen">
         <div id="foto-container" class="unit-view-locked">
             <div id="canvas"></div>
             <div id="status-label" class="absolute top-4 left-4 bg-black/70 text-white text-[10px] px-3 py-1.5 uppercase tracking-tighter font-black rounded border border-white/20">Initialiseren...</div>
@@ -110,7 +109,7 @@
     const IMG_OC = 'eerstevanswindenstraatvanuitdapperstraat.png';
     const IMG_TEGENOVER = 'dapperstraatvanuiteerstevanswindenstraat.png';
 
-    // PAS DEZE 4 BESTANDSNAMEN AAN NAAR DE EXACTE NAMEN IN JOUW MAP:
+    // VUL HIER JOUW EXACTE 4 SPOOR-BESTANDSNAMEN IN:
     const sporenDef = [
         { id: 'rem', name: 'REMSLEEP', img: 'remspoor.jpeg' },
         { id: 'bloed', name: 'BLOED', img: 'bloedvegen.jpeg' },
@@ -132,7 +131,7 @@
             myLoc = IMG_OC;
         } else {
             myLoc = null;
-            update(ref(db, 'units/' + myKey), { voornaam: myVoornaam });
+            set(ref(db, 'units/' + myKey), { voornaam: myVoornaam, standpunt: '' });
         }
 
         document.getElementById('page-login').classList.add('hidden');
@@ -217,12 +216,13 @@
                 }
                 keys.forEach(k => {
                     const u = units[k];
+                    if(!u) return;
                     const row = document.createElement('div');
                     row.className = 'flex items-center justify-between gap-2 bg-white p-2 rounded border border-slate-200';
 
                     const nameSpan = document.createElement('span');
                     nameSpan.className = 'text-xs font-bold text-slate-800 truncate';
-                    nameSpan.innerText = u.voornaam;
+                    nameSpan.innerText = u.voornaam || k;
 
                     const btnBox = document.createElement('div');
                     btnBox.className = 'flex gap-1 shrink-0';
@@ -330,12 +330,27 @@
     function setupInteractie(div, id, r) {
         div.onmousedown = (e) => {
             if(e.button !== 0) return;
+            e.preventDefault();
+            let finalX = parseFloat(div.style.left);
+            let finalY = parseFloat(div.style.top);
+            let moved = false;
             const move = (ev) => {
+                moved = true;
                 const rect = document.getElementById('foto-container').getBoundingClientRect();
-                update(ref(db, 'sporen/' + id), { x: ((ev.clientX - rect.left) / rect.width) * 100, y: ((ev.clientY - rect.top) / rect.height) * 100 });
+                finalX = Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
+                finalY = Math.max(0, Math.min(100, ((ev.clientY - rect.top) / rect.height) * 100));
+                div.style.left = finalX + '%';
+                div.style.top = finalY + '%';
+            };
+            const up = () => {
+                document.removeEventListener('mousemove', move);
+                document.removeEventListener('mouseup', up);
+                if(moved) {
+                    update(ref(db, 'sporen/' + id), { x: finalX, y: finalY });
+                }
             };
             document.addEventListener('mousemove', move);
-            document.onmouseup = () => document.removeEventListener('mousemove', move);
+            document.addEventListener('mouseup', up);
         };
         div.oncontextmenu = (e) => { e.preventDefault(); update(ref(db, 'sporen/' + id), { r: (r + 45) % 360 }); };
     }
