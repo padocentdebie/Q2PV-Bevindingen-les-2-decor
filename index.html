@@ -12,8 +12,8 @@
         .unit-view-active { filter: grayscale(0) brightness(1) contrast(1); transition: all 1.5s ease; }
         #foto-container { position: relative; background-size: cover; background-position: center; flex-grow: 1; background-color: #000; }
         #canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
-        #canvas .spoor-item { pointer-events: auto; }
-        .spoor-item { position: absolute; transform: translate(-50%, -50%); z-index: 10; border: 2px solid white; background: rgba(0,0,0,0.9); color: #fff; padding: 4px 10px; font-size: 10px; font-weight: 800; white-space: nowrap; cursor: move; }
+        #canvas .spoor-item.oc-drag { pointer-events: auto; cursor: move; }
+        .spoor-item { position: absolute; transform: translate(-50%, -50%); z-index: 10; width: 120px; user-select: none; }
         .melding-unit { border-left: 5px solid var(--police-blue); background: white; padding: 12px; margin-bottom: 8px; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
         .melding-fb { border-left: 5px solid var(--gold); background: #fffde7; padding: 10px; margin-bottom: 8px; font-size: 12px; font-weight: bold; border-radius: 4px; }
         .btn-main { background: var(--police-blue); color: white; padding: 12px; width: 100%; font-weight: bold; text-transform: uppercase; cursor: pointer; border-radius: 4px; }
@@ -22,6 +22,7 @@
 </head>
 <body class="m-0 text-slate-900">
 
+    <!-- Stap 1: Inlogscherm -->
     <div id="page-login" class="fixed inset-0 bg-[#001a33] z-50 flex items-center justify-center p-4">
         <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-lg border-t-8 border-blue-900 text-center">
             <h1 class="text-3xl font-black text-blue-900 mb-2 italic">CASUS 5</h1>
@@ -32,10 +33,26 @@
                 <button onclick="startApp('UNIT')" class="btn-main shadow-lg">Start Eenheid</button>
                 <button onclick="startApp('OC')" class="btn-main !bg-slate-700 shadow-lg">Start OC (Regie)</button>
             </div>
-            <p class="mt-4 text-[10px] text-slate-400 uppercase italic">Locatie wordt automatisch toegewezen bij start.</p>
+            <p class="mt-4 text-[10px] text-slate-400 uppercase italic">Standpunt wordt toegewezen door OC.</p>
         </div>
     </div>
 
+    <!-- Stap 2: Instructiescherm -->
+    <div id="page-info" class="hidden fixed inset-0 bg-[#001a33] z-40 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-lg border-t-8 border-blue-900">
+            <h2 class="text-2xl font-bold text-blue-900 mb-6 text-center">Kaal en veranderlijk decor</h2>
+            
+            <div class="space-y-4 text-slate-700 text-base mb-8 bg-slate-50 p-5 rounded-lg border border-slate-200">
+                <p><strong class="font-bold text-slate-900">Kaal decor</strong>: tegenwoordige tijd</p>
+                <p><strong class="font-bold text-slate-900">Veranderlijk decor</strong>: verleden tijd</p>
+                <p><strong class="font-bold text-slate-900">Trechteren</strong> van links naar rechts, van groot naar klein</p>
+            </div>
+
+            <button onclick="startOefening()" class="btn-main shadow-lg">Start Oefening</button>
+        </div>
+    </div>
+
+    <!-- Stap 3: Oefening / Simulatiescherm -->
     <div id="page-sim" class="hidden grid grid-cols-1 lg:grid-cols-[1fr_420px] h-screen">
         <div id="foto-container" class="unit-view-locked">
             <div id="canvas"></div>
@@ -43,12 +60,21 @@
         </div>
 
         <div class="bg-white border-l border-slate-200 flex flex-col h-full overflow-hidden shadow-2xl">
-            <div id="oc-panel" class="hidden p-4 bg-slate-100 border-b border-slate-300">
-                <div class="flex justify-between items-center mb-3 text-[10px] font-black uppercase text-slate-500">
+            <div id="oc-panel" class="hidden p-4 bg-slate-100 border-b border-slate-300 space-y-3 max-h-[45vh] overflow-y-auto">
+                <div class="flex justify-between items-center text-[10px] font-black uppercase text-slate-500">
                     <span>Regie Dashboard</span>
                     <button onclick="resetSim()" class="text-red-600 hover:underline">Reset Data</button>
                 </div>
-                <div id="sporen-beheer" class="grid grid-cols-2 gap-1.5"></div>
+
+                <div>
+                    <div class="text-[9px] font-black uppercase text-slate-500 mb-1">Teamleden (standpunten verdelen)</div>
+                    <div id="team-beheer" class="space-y-1.5"></div>
+                </div>
+
+                <div>
+                    <div class="text-[9px] font-black uppercase text-slate-500 mb-1">Sporen toevoegen</div>
+                    <div id="sporen-beheer" class="grid grid-cols-2 gap-1.5"></div>
+                </div>
             </div>
 
             <div id="livefeed" class="flex-grow p-4 overflow-y-auto bg-slate-50 space-y-3 flex flex-col-reverse"></div>
@@ -73,38 +99,62 @@
     
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
-    let myName, myRole, myLoc;
+    let myName, myVoornaam, myKey, myRole, myLoc;
+    let isVrijgegeven = false;
+    let latestSporen = {};
 
     // Globale exports voor HTML onclick events
     window.db = db; window.ref = ref; window.set = set; window.push = push; window.remove = remove;
 
-    const photos = { 'ETOS': 'casus5positiedapperstraat.png', 'MCD': 'casus5positiedapperstraathoogtemcdonalds.png' };
-    const sporenDef = [ {id:'rem', name:'SPOOR: REMSLEEP'}, {id:'bloed', name:'SPOOR: BLOED'}, {id:'glas', name:'SPOOR: GLASFRAGMENTEN'}, {id:'auto', name:'OBJECT: VW GOLF (ZW)'} ];
+    const IMG_OC = 'eerstevanswindenstraatvanuitdapperstraat.jpeg';
+    const IMG_TEGENOVER = 'dapperstraatvanuiteerstevanswindenstraat.jpeg';
+
+    // PAS DEZE 4 BESTANDSNAMEN AAN NAAR DE EXACTE NAMEN IN JOUW MAP:
+    const sporenDef = [
+        { id: 'rem', name: 'REMSLEEP', img: 'remspoor.jpeg' },
+        { id: 'bloed', name: 'BLOED', img: 'bloedvegen.jpeg' },
+        { id: 'glas', name: 'GLASFRAGMENTEN', img: 'glasscherven.jpeg' },
+        { id: 'hout', name: 'HOUTSPLINTERS', img: 'braaksporen.jpeg' }
+    ];
+
+    const safeKey = (s) => s.replace(/[.#$\[\]\/]/g, '_');
 
     window.startApp = (role) => {
         const n = document.getElementById('userName').value.trim();
         if(!n) return alert("Voer naam/roepnummer in.");
-        myName = n; myRole = role;
+        myName = n;
+        myVoornaam = n.split(/\s+/)[0];
+        myKey = safeKey(n);
+        myRole = role;
 
-        myLoc = (Math.random() > 0.5) ? 'ETOS' : 'MCD';
-        
-        document.getElementById('page-login').classList.add('hidden');
-        document.getElementById('page-sim').classList.remove('hidden');
-        
-        // Fix: OC moet ook een afbeelding zien om op te werken
-        document.getElementById('foto-container').style.backgroundImage = `url('${photos[myLoc]}')`;
-
-        if(role === 'UNIT') {
-            document.getElementById('status-label').innerText = `Locatie: Ter hoogte van ${myLoc === 'ETOS' ? 'Etos' : 'McDonalds'} (Kaal Decor)`;
+        if(myRole === 'OC') {
+            myLoc = IMG_OC;
         } else {
+            myLoc = null;
+            update(ref(db, 'units/' + myKey), { voornaam: myVoornaam });
+        }
+
+        document.getElementById('page-login').classList.add('hidden');
+        document.getElementById('page-info').classList.remove('hidden');
+    };
+
+    window.startOefening = () => {
+        document.getElementById('page-info').classList.add('hidden');
+        document.getElementById('page-sim').classList.remove('hidden');
+
+        if(myRole === 'UNIT') {
+            document.getElementById('status-label').innerText = "Wachten op standpunttoewijzing door OC...";
+        } else {
+            document.getElementById('foto-container').style.backgroundImage = `url('${IMG_OC}')`;
             document.getElementById('oc-panel').classList.remove('hidden');
             document.getElementById('foto-container').classList.replace('unit-view-locked', 'unit-view-active');
-            document.getElementById('status-label').innerText = "Regie Modus: Live Overzicht";
+            document.getElementById('status-label').innerText = "Regie Modus: Standpunt vanuit Dapperstraat";
             const div = document.getElementById('sporen-beheer');
-            div.innerHTML = ''; // Clear voor de zekerheid
+            div.innerHTML = '';
             sporenDef.forEach(s => {
                 const b = document.createElement('button');
-                b.innerText = s.name.split(': ')[1]; b.className = 'bg-white border border-slate-300 p-2 text-[9px] font-black uppercase';
+                b.innerText = s.name;
+                b.className = 'bg-white border border-slate-300 p-2 text-[9px] font-black uppercase';
                 b.onclick = () => set(ref(db, 'sporen/' + s.id), { x: 50, y: 50, r: 0 });
                 div.appendChild(b);
             });
@@ -115,25 +165,144 @@
     window.verstuurMelding = () => {
         const input = document.getElementById('msgInput');
         if(!input.value.trim()) return;
-        push(ref(db, 'feed'), { sender: myName, msg: input.value.trim(), role: 'UNIT', loc: myLoc });
+        const locLabel = myLoc === IMG_OC ? 'Vanuit Dapperstraat' : (myLoc === IMG_TEGENOVER ? 'Vanuit 1e v. Swinden' : 'Nog geen standpunt');
+        push(ref(db, 'feed'), { sender: myKey, voornaam: myVoornaam, msg: input.value.trim(), role: 'UNIT', loc: locLabel });
         input.value = '';
     };
 
+    function renderSporen() {
+        document.querySelectorAll('.spoor-item').forEach(e => e.remove());
+        if(myRole === 'UNIT' && !myLoc) return;
+
+        const isSpiegelbeeld = (myRole === 'UNIT' && myLoc === IMG_TEGENOVER);
+
+        Object.keys(latestSporen).forEach(id => {
+            const pos = latestSporen[id];
+            const sDef = sporenDef.find(x => x.id === id);
+            if(pos && sDef) {
+                const div = document.createElement('div');
+                div.className = myRole === 'OC' ? 'spoor-item oc-drag' : 'spoor-item';
+
+                const drawX = isSpiegelbeeld ? (100 - pos.x) : pos.x;
+                div.style.left = drawX + '%';
+                div.style.top = pos.y + '%';
+                div.style.transform = isSpiegelbeeld
+                    ? `translate(-50%, -50%) scaleX(-1) rotate(${pos.r}deg)`
+                    : `translate(-50%, -50%) rotate(${pos.r}deg)`;
+
+                const img = document.createElement('img');
+                img.src = sDef.img;
+                img.alt = sDef.name;
+                img.className = 'w-full h-auto block pointer-events-none select-none';
+                img.draggable = false;
+                div.appendChild(img);
+
+                document.getElementById('canvas').appendChild(div);
+                if(myRole === 'OC') setupInteractie(div, id, pos.r);
+            }
+        });
+    }
+
     function startListeners() {
+        if(myRole === 'OC') {
+            onValue(ref(db, 'units'), (snap) => {
+                const teamDiv = document.getElementById('team-beheer');
+                teamDiv.innerHTML = '';
+                const units = snap.val() || {};
+                const keys = Object.keys(units);
+                if(keys.length === 0) {
+                    teamDiv.innerHTML = '<div class="text-[11px] text-slate-400 italic">Nog geen eenheden ingelogd...</div>';
+                    return;
+                }
+                keys.forEach(k => {
+                    const u = units[k];
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between gap-2 bg-white p-2 rounded border border-slate-200';
+
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'text-xs font-bold text-slate-800 truncate';
+                    nameSpan.innerText = u.voornaam;
+
+                    const btnBox = document.createElement('div');
+                    btnBox.className = 'flex gap-1 shrink-0';
+
+                    const b1 = document.createElement('button');
+                    b1.innerText = 'Dapperstr.';
+                    b1.className = u.standpunt === IMG_OC
+                        ? 'btn-oc-action !bg-blue-900 !text-white'
+                        : 'btn-oc-action';
+                    b1.onclick = () => update(ref(db, 'units/' + k), { standpunt: IMG_OC });
+
+                    const b2 = document.createElement('button');
+                    b2.innerText = '1e v. Swinden';
+                    b2.className = u.standpunt === IMG_TEGENOVER
+                        ? 'btn-oc-action !bg-blue-900 !text-white'
+                        : 'btn-oc-action';
+                    b2.onclick = () => update(ref(db, 'units/' + k), { standpunt: IMG_TEGENOVER });
+
+                    btnBox.appendChild(b1);
+                    btnBox.appendChild(b2);
+                    row.appendChild(nameSpan);
+                    row.appendChild(btnBox);
+                    teamDiv.appendChild(row);
+                });
+            });
+        } else {
+            onValue(ref(db, 'units/' + myKey + '/standpunt'), (snap) => {
+                const assigned = snap.val();
+                if(assigned) {
+                    myLoc = assigned;
+                    document.getElementById('foto-container').style.backgroundImage = `url('${myLoc}')`;
+                    if(!isVrijgegeven) {
+                        const standpuntNaam = myLoc === IMG_OC ? 'Vanuit Dapperstraat' : 'Vanuit 1e Van Swindenstraat';
+                        document.getElementById('status-label').innerText = `Standpunt: ${standpuntNaam} (Kaal Decor)`;
+                    }
+                    renderSporen();
+                }
+            });
+        }
+
         onValue(ref(db, 'feed'), (snap) => {
             const feed = document.getElementById('livefeed'); feed.innerHTML = '';
             snap.forEach(c => {
                 const m = c.val();
-                if(myRole === 'OC' || m.sender === myName || m.target === myName) {
+                if(myRole === 'OC' || m.sender === myKey || m.target === myKey) {
                     const div = document.createElement('div');
                     div.className = m.role === 'UNIT' ? 'melding-unit' : 'melding-fb';
-                    const locTag = m.loc ? `<span class="text-blue-600 bg-blue-50 px-1 ml-2 border border-blue-200">[${m.loc}]</span>` : '';
-                    div.innerHTML = `<div class="text-[9px] font-black text-blue-900 mb-1 uppercase">${m.sender} ${locTag}</div>${m.msg}`;
+
+                    const header = document.createElement('div');
+                    header.className = 'text-[9px] font-black text-blue-900 mb-1 uppercase';
+                    const displayNaam = (m.role === 'OC' || m.sender === 'OC') ? 'OC' : (m.voornaam || m.sender);
+                    header.innerText = displayNaam + ' ';
+                    if(m.loc) {
+                        const locSpan = document.createElement('span');
+                        locSpan.className = 'text-blue-600 bg-blue-50 px-1 ml-2 border border-blue-200';
+                        locSpan.innerText = `[${m.loc}]`;
+                        header.appendChild(locSpan);
+                    }
+
+                    const body = document.createElement('div');
+                    body.innerText = m.msg;
+
+                    div.appendChild(header);
+                    div.appendChild(body);
+
                     if(myRole === 'OC' && m.role === 'UNIT') {
-                        const bBox = document.createElement('div'); bBox.className = "flex gap-2 mt-2 pt-2 border-t border-slate-100";
-                        bBox.innerHTML = `
-                            <button onclick="push(ref(window.db, 'feed'), {sender:'OC', target:'${m.sender}', msg:'CHECK OK', role:'FB'})" class="btn-oc-action">CHECK</button>
-                            <button onclick="set(ref(window.db, 'vrijgave/${m.sender}'), true)" class="btn-oc-action bg-green-600 text-white uppercase">Vrijgeven</button>`;
+                        const bBox = document.createElement('div');
+                        bBox.className = "flex gap-2 mt-2 pt-2 border-t border-slate-100";
+
+                        const checkBtn = document.createElement('button');
+                        checkBtn.className = "btn-oc-action";
+                        checkBtn.innerText = "CHECK";
+                        checkBtn.onclick = () => push(ref(window.db, 'feed'), { sender: 'OC', target: m.sender, msg: 'CHECK OK', role: 'FB' });
+
+                        const vrijBtn = document.createElement('button');
+                        vrijBtn.className = "btn-oc-action bg-green-600 text-white uppercase";
+                        vrijBtn.innerText = "Vrijgeven";
+                        vrijBtn.onclick = () => set(ref(window.db, 'vrijgave/' + m.sender), true);
+
+                        bBox.appendChild(checkBtn);
+                        bBox.appendChild(vrijBtn);
                         div.appendChild(bBox);
                     }
                     feed.appendChild(div);
@@ -141,8 +310,9 @@
             });
         });
 
-        onValue(ref(db, 'vrijgave/' + myName), (snap) => {
+        onValue(ref(db, 'vrijgave/' + myKey), (snap) => {
             if(snap.val()) {
+                isVrijgegeven = true;
                 document.getElementById('foto-container').classList.replace('unit-view-locked', 'unit-view-active');
                 document.getElementById('status-label').innerText = "Status: Veranderlijk Decor (Vrijgegeven)";
                 document.getElementById('status-label').className = "absolute top-4 left-4 bg-green-700 text-white text-[10px] px-3 py-1.5 uppercase tracking-tighter font-black rounded border border-white/20";
@@ -151,18 +321,8 @@
         });
 
         onValue(ref(db, 'sporen'), (snap) => {
-            const data = snap.val() || {};
-            document.querySelectorAll('.spoor-item').forEach(e => e.remove());
-            Object.keys(data).forEach(id => {
-                const pos = data[id]; const sDef = sporenDef.find(x => x.id === id);
-                if(pos && sDef) {
-                    const div = document.createElement('div'); div.className = 'spoor-item';
-                    div.style.left = pos.x + '%'; div.style.top = pos.y + '%';
-                    div.style.transform = `translate(-50%, -50%) rotate(${pos.r}deg)`;
-                    div.innerText = sDef.name; document.getElementById('canvas').appendChild(div);
-                    if(myRole === 'OC') setupInteractie(div, id, pos.r);
-                }
-            });
+            latestSporen = snap.val() || {};
+            renderSporen();
         });
     }
 
@@ -179,7 +339,7 @@
         div.oncontextmenu = (e) => { e.preventDefault(); update(ref(db, 'sporen/' + id), { r: (r + 45) % 360 }); };
     }
 
-    window.resetSim = () => { if(confirm("Data wissen?")) { remove(ref(db, 'sporen')); remove(ref(db, 'feed')); remove(ref(db, 'vrijgave')); location.reload(); }};
+    window.resetSim = () => { if(confirm("Data wissen?")) { remove(ref(db, 'sporen')); remove(ref(db, 'feed')); remove(ref(db, 'vrijgave')); remove(ref(db, 'units')); location.reload(); }};
 </script>
 </body>
 </html>
